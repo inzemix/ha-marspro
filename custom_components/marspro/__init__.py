@@ -33,13 +33,15 @@ from .const import (
 )
 from .api import AuthError, MarsProAPI, parse_alarm_feed
 from .alarms import AlarmTracker, alarm_snapshot, resolve_alarm_cause
+from .climate_config import CONFIG_POLL_SECONDS
 from .mqtt_client import MarsProMQTT
 from .probe import build_report, probe_device
 from .wake import WakeTracker
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.LIGHT, Platform.FAN, Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.LIGHT, Platform.FAN, Platform.BINARY_SENSOR,
+             Platform.NUMBER]
 
 ISSUES_URL = "https://github.com/inzemix/ha-marspro/issues/new"
 
@@ -413,11 +415,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ) from err
     state["mqtt"] = mqtt
 
+    # Controllers keep their climate targets and alarm bands in the
+    # configuration file. It is read on the same connection (read-only), at
+    # startup and every CONFIG_POLL_SECONDS, so app-side changes show up too.
+    controllers = [d for d in devices if d["productType"] in SUPPORTED_TYPES]
+
+    def poll_config():
+        state["_config_polled"] = time.monotonic()
+        for dev in controllers:
+            mqtt.publish(dev["serial"], dev["model"], "getConfigFile",
+                         {"pid": dev["serial"]})
+
     # Poll after a short delay to let MQTT subscriptions settle
     def poll_devices():
         for dev in devices:
             mqtt.publish(dev["serial"], dev["model"], "getDevSta",
                          {"pid": dev["serial"]})
+        poll_config()
     hass.loop.call_later(3, poll_devices)
 
     # Periodic health polling (every 60s)
@@ -425,6 +439,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for dev in devices:
             mqtt.publish(dev["serial"], dev["model"], "getDevSta",
                          {"pid": dev["serial"]})
+        if time.monotonic() - state.get("_config_polled", 0) >= CONFIG_POLL_SECONDS:
+            poll_config()
         state["_poll_timer"] = hass.loop.call_later(60,
             lambda: hass.async_create_task(periodic_poll()))
 
