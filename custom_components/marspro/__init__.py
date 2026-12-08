@@ -33,7 +33,7 @@ from .const import (
 )
 from .api import AuthError, MarsProAPI, parse_alarm_feed
 from .alarms import AlarmTracker, alarm_snapshot, resolve_alarm_cause
-from .climate_config import CONFIG_POLL_SECONDS
+from .climate_config import CONFIG_POLL_SECONDS, config_file, missing_blocks
 from .mqtt_client import MarsProMQTT
 from .probe import build_report, probe_device
 from .wake import WakeTracker
@@ -368,6 +368,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     # regression. The event is fired inside the task.
                     hass.async_create_task(_async_emit_alarm(serial, alarm_payload))
                 consider_wake(serial)
+            elif method == "getConfigFile":
+                # Say once per device which exposed blocks it does not report,
+                # so an "unavailable" target or alarm entity is explained.
+                logged = state.setdefault("_config_blocks_logged", set())
+                if serial not in logged:
+                    logged.add(serial)
+                    if missing := missing_blocks(config_file(state, serial)):
+                        _LOGGER.debug("Mars Pro: %s reports no %s in its configuration",
+                                      serial, ", ".join(missing))
 
     def on_mqtt_reconnect():
         """Called after successful MQTT reconnection — restore masterOn + poll."""

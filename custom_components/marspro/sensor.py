@@ -127,12 +127,10 @@ class MarsProTargetSensor(SensorEntity):
     @property
     def extra_state_attributes(self):
         day, night, band = self._get("targetDay"), self._get("targetNight"), self._get("deadband")
-        attrs = {
-            "target_day": day,
-            "target_night": night,
-            "deadband": band,
-            "phase": {True: "day", False: "night"}.get(is_day_target(self._state, self._serial)),
-        }
+        attrs = {"target_day": day, "target_night": night, "deadband": band}
+        phase = is_day_target(self._state, self._serial)
+        if phase is not None:
+            attrs["phase"] = "day" if phase else "night"
         if band is not None:
             for key, val in (("day", day), ("night", night)):
                 if val is not None:
