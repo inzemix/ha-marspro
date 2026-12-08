@@ -61,14 +61,19 @@ def _cached_reply(state: dict, serial: str) -> dict | None:
 
 async def async_set_config_field(hass, state: dict, serial: str, model: str,
                                  key_path: list, changes: dict | None = None,
-                                 drop: tuple = (), refresh: bool = True) -> bool:
+                                 drop: tuple = (), refresh: bool = True,
+                                 strict: bool = False) -> bool:
     """Write ``changes`` at ``keyPath`` while preserving every other field.
 
     ``drop`` names fields to remove, which is how "off" is expressed on this
     platform (a switched-off actuator has no ``mOnOff`` key at all).
 
+    ``strict`` refuses to write unless the device itself answered the read:
+    no cached copy, no partial write. Used where a dropped sibling field would
+    change real regulation (climate targets, alarm bands).
+
     Returns True when the command was published, False when there is no
-    connection to publish on.
+    connection to publish on (or, with ``strict``, no fresh read).
     """
     mqtt = state.get("mqtt")
     if mqtt is None:
@@ -81,6 +86,14 @@ async def async_set_config_field(hass, state: dict, serial: str, model: str,
         reply = await mqtt.request(serial, model, "getConfigFile", {"pid": serial},
                                    timeout=CONFIG_READ_TIMEOUT)
         current = _object_at(reply, key_path)
+
+    if strict and current is None:
+        _LOGGER.warning(
+            "Mars Pro: no configuration read from %s (keyPath=%s) — command "
+            "not sent, to avoid overwriting the fields next to it.",
+            serial, "/".join(str(k) for k in key_path),
+        )
+        return False
 
     # 2. Fall back to the copy kept in memory.
     if current is None:
