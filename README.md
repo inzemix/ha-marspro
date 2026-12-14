@@ -112,11 +112,29 @@ Copy `custom_components/marspro/` to `<config>/custom_components/marspro/`
 - 💡 Light control with brightness (dimming over RJ12 / 0-10V)
 - 🔌 Individual outlet switching (replaces Zigbee plugs!)
 - 🌀 Fan speed control (inline blower, oscillating)
+- 🎯 Climate targets and alarm bands as entities, editable on the CB43 (read on every controller)
 - 📊 Per-device configuration via `setConfigField`
 - ⚠️ Device fault alarms (dehumidifier bucket full, humidifier tank empty) as a `problem` binary sensor
 - 🔄 Automatic reconnection with exponential backoff
 - 🩺 Automatic read-only diagnostic when an unsupported device is found, with a ready-to-send report
 - 📐 **Recipe included:** compute DLI (daily light integral) from the PPFD sensor — see [below](#dli--daily-light-integral-from-ppfd)
+
+## Climate targets and alarm bands
+
+The controller keeps its environment settings in its configuration file (`getConfigFile`), not in
+the live frame. The integration reads it at startup and then every 10 minutes, so a change made in
+the vendor app shows up in Home Assistant too.
+
+- **`Target Temperature` / `Target Humidity` / `Target CO2`** sensors — the state is the *active*
+  target (day or night, as the controller itself decides). Attributes: `target_day`, `target_night`,
+  `deadband`, `low_day/high_day`, `low_night/high_night`, `phase`, `day_start`, `day_end`.
+- **Number entities** for the targets (`Target Temperature Day/Night/Deadband`, …) and the alarm
+  bands (`Alarm Temperature Min/Max`, `Alarm VPD Min/Max`, …).
+
+⚠️ **Writing is enabled on the CB43 only** (`MH-CB43`): that is the controller where the write path
+was validated on real hardware. Other controllers expose the same entities **read-only** — writes
+regulate a real climate, so they stay limited to what has actually been tested. After each write the
+configuration is read back and a warning is logged if the device does not report the new value.
 
 ## Fault alarms
 
