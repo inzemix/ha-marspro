@@ -1,14 +1,22 @@
 """Sensor platform for Mars Pro integration."""
 import logging
+from datetime import timedelta
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.event import async_track_time_interval
 from .climate_config import TARGET_SENSORS, config_file, config_value, is_day_target
 from .const import DOMAIN, MAX_PLAUSIBLE_A_RAW, SENSOR_FIELDS, SENSOR_CB43_EXTRA, SENSOR_NAMES, DEVICE_IHUB10, DEVICE_CB43
+from .soil_probes import probe_fields, probe_label, probe_value, soil_probes
 
 _LOGGER = logging.getLogger(__name__)
+
+# How often the frames are checked for a soil probe that has no entity yet.
+# Probes are only known once a device has answered, and one can be plugged in
+# at any time, so their entities cannot all be created at setup.
+SOIL_PROBE_SCAN_INTERVAL = timedelta(seconds=30)
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -43,6 +51,41 @@ async def async_setup_entry(
             entities.append(MarsProTargetSensor(state, serial, dev, block, name, unit, dev_class))
 
     async_add_entities(entities)
+
+    # Individual soil probes (`sensors` list). The soil entities above read the
+    # `sensor` block, which is the average once several probes are wired; each
+    # physical probe additionally gets its own entities here, as soon as a
+    # frame names it.
+    known: set[tuple[str, str, str]] = set()
+
+    @callback
+    def discover_soil_probes(now=None) -> None:
+        new = []
+        for dev in state["devices"]:
+            if dev["productType"] not in (DEVICE_IHUB10, DEVICE_CB43):
+                continue
+            serial = dev["serial"]
+            for probe_id, probe in soil_probes(_devsta(state, serial)).items():
+                for field in probe_fields(probe):
+                    if (serial, probe_id, field) in known:
+                        continue
+                    known.add((serial, probe_id, field))
+                    dev_class, unit, _ = SENSOR_CB43_EXTRA[field]
+                    new.append(MarsProSoilProbeSensor(
+                        state, serial, dev, probe_id, field, dev_class, unit))
+        if new:
+            _LOGGER.debug("Mars Pro: %d soil probe entit(y/ies) added", len(new))
+            async_add_entities(new)
+
+    discover_soil_probes()
+    entry.async_on_unload(
+        async_track_time_interval(hass, discover_soil_probes, SOIL_PROBE_SCAN_INTERVAL)
+    )
+
+
+def _devsta(state: dict, serial: str) -> dict:
+    """The `data` object of the device's last getDevSta frame ({} if none yet)."""
+    return state["live_data"].get(serial, {}).get("getDevSta", {}).get("data") or {}
 
 
 class MarsProSensor(SensorEntity):
@@ -90,6 +133,51 @@ class MarsProSensor(SensorEntity):
     @property
     def available(self):
         return self._serial in self._state["live_data"]
+
+
+class MarsProSoilProbeSensor(SensorEntity):
+    """One value of one physical soil probe (`sensors` list of getDevSta).
+
+    Named after the probe's hardware id, not its position in the list: the
+    position shifts when a probe is unplugged, the id does not.
+    """
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, state: dict, serial: str, device_info: dict, probe_id: str,
+                 field: str, dev_class, unit):
+        self._state = state
+        self._serial = serial
+        self._probe_id = probe_id
+        self._field = field
+        # "Soil Temperature" -> "Soil Probe 0718 Temperature"
+        label = SENSOR_NAMES[field].replace("Soil ", f"Soil Probe {probe_label(probe_id)} ", 1)
+        slug = SENSOR_NAMES[field].lower().replace(" ", "_")
+        self._attr_unique_id = f"marspro_{serial}_probe_{probe_id.lower()}_{slug}"
+        self._attr_name = f"{device_info['name']} {label}"
+        self._attr_native_unit_of_measurement = unit
+        if dev_class:
+            self._attr_device_class = dev_class
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, serial)},
+            name=device_info["name"],
+            model=device_info["productType"],
+            manufacturer="Mars Hydro",
+        )
+
+    @property
+    def native_value(self):
+        return probe_value(_devsta(self._state, self._serial), self._probe_id, self._field)
+
+    @property
+    def extra_state_attributes(self):
+        return {"probe_id": self._probe_id}
+
+    @property
+    def available(self):
+        # A probe that left the list is unplugged or out of reach: its last
+        # value must not linger as if it were still being measured.
+        return self._probe_id in soil_probes(_devsta(self._state, self._serial))
 
 
 class MarsProTargetSensor(SensorEntity):

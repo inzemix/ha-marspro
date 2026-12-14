@@ -16,7 +16,7 @@ Connect your Mars Hydro / Mars Pro devices (iHub Pro, iController, lamps, fans) 
 
 | Device | Product Type | Entities |
 |---|---|---|
-| **iHub Pro** | `MH-IHUB10` | T°, RH, VPD, power/energy, 10 outlets, 2 dimmers, fans |
+| **iHub Pro** | `MH-IHUB10` | T°, RH, VPD, power/energy, soil probes, 10 outlets, 2 dimmers, fans |
 | **iController Pro** | `MH-CB43` | T°, RH, VPD, PPFD, soil sensors, light, fan, blower, sockets |
 | Grow lights (FC / TS series) | `MZU001` | ⚠️ **None of their own** — BLE-only devices that expose nothing through the cloud API. Their brightness is controlled through the iHub/iController dimmer port they are plugged into. |
 
@@ -108,6 +108,7 @@ Copy `custom_components/marspro/` to `<config>/custom_components/marspro/`
 ## Features
 
 - 🌡️ Live sensor data (temperature, humidity, VPD, power, energy)
+- 🌱 Soil probes: the controller's averaged reading, plus separate entities for every physical probe (`Soil Probe <id> …`)
 - 💡 Light control with brightness (dimming over RJ12 / 0-10V)
 - 🔌 Individual outlet switching (replaces Zigbee plugs!)
 - 🌀 Fan speed control (inline blower, oscillating)
@@ -260,6 +261,9 @@ Mars Pro: UNSUPPORTED device '<name>' (productType=<type>, serial=<serial>) — 
 ```
 
 It tells you the exact device type found on your account. Entities are only created for `MH-IHUB10` and `MH-CB43`; other controllers (for example iConnect / iControl, which replaced the older Controller 43) were never reverse-engineered and therefore cannot be supported — see the credit note above for why. Also make sure the device is online and visible in the Mars Pro app first.
+
+**Q: I have several soil probes. Which one do the `Soil Temperature` / `Soil Humidity` / `Soil EC` entities show?**
+A: None in particular: with several probes wired, the controller reports their **average** there. Each physical probe also gets its own entities, named after the last four characters of its hardware id (`… Soil Probe 0718 Temperature`) — the id, not a position, so the readings of one pot never continue under the name of another when a probe is unplugged. They appear within about a minute of the probe being reported and become `unavailable` when it is unplugged. Rename them to the pot they sit in. Verified on an iHub Pro (firmware 3.1) with two probes; other controllers get the same entities if they report the same `sensors` list.
 
 **Q: Can I control intensity/brightness?**
 A: Yes, for lights connected via the RJ12 dimmer port (iHub Pro) or the CB43 light channel. Standard 230V outlets are on/off only.
