@@ -73,3 +73,54 @@ generate_device_report:
           min: 3
           max: 60
           unit_of_measurement: seconds
+
+get_plan:
+  name: Read the growth plan
+  description: >
+    Read-only: returns the growth plan the controller holds (label, stages with
+    their dates and climate targets), its manual targets, and whether the plan
+    is running. Administrators only.
+  fields:
+    serial:
+      name: Serial
+      description: The controller to read. Only needed with several controllers.
+      required: false
+      selector:
+        text:
+
+set_plan:
+  name: Replace the growth plan
+  description: >
+    Replaces the whole growth plan of an iHub Pro, which changes what the
+    controller regulates to. The controller must already hold a plan (make one
+    in the Mars Pro app first). The plan is checked before anything is sent,
+    nothing is written if the controller does not answer the read that comes
+    first, and the configuration is read again afterwards. Administrators only.
+  fields:
+    serial:
+      name: Serial
+      description: The controller to write to. Only needed with several controllers.
+      required: false
+      selector:
+        text:
+    plan:
+      name: Plan
+      description: The whole plan, in the format returned by the get_plan action.
+      required: true
+      selector:
+        object:
+    if_current:
+      name: Only if the controller holds
+      description: >
+        The plan you last read. If the controller holds something else by now,
+        nothing is written.
+      required: false
+      selector:
+        object:
+    dry_run:
+      name: Dry run
+      description: Check the plan and report what would change, without writing.
+      required: false
+      default: false
+      selector:
+        boolean:

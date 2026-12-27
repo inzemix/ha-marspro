@@ -113,6 +113,7 @@ Copy `custom_components/marspro/` to `<config>/custom_components/marspro/`
 - 🔌 Individual outlet switching (replaces Zigbee plugs!)
 - 🌀 Fan speed control (inline blower, oscillating)
 - 🎯 Climate targets and alarm bands as entities, editable on the CB43 (read on every controller)
+- 🗓️ Growth plan of the controller: read it (`marspro.get_plan`) and, on the iHub Pro, replace it (`marspro.set_plan`)
 - 📊 Per-device configuration via `setConfigField`
 - ⚠️ Device fault alarms (dehumidifier bucket full, humidifier tank empty) as a `problem` binary sensor
 - 🔄 Automatic reconnection with exponential backoff
@@ -135,6 +136,29 @@ the vendor app shows up in Home Assistant too.
 was validated on real hardware. Other controllers expose the same entities **read-only** — writes
 regulate a real climate, so they stay limited to what has actually been tested. After each write the
 configuration is read back and a warning is logged if the device does not report the new value.
+
+## Growth plan
+
+A plan made in the Mars Pro app is stored in the controller, which walks through its stages on its
+own. Two actions (administrators only) give access to it:
+
+- **`marspro.get_plan`** — read-only. Returns `plan` (`null` if there is none), the manual `target`
+  block, and `run` (whether the plan is running, days left).
+- **`marspro.set_plan`** — replaces the **whole** plan. Read it first, change what you need, and send
+  it back; pass the plan you read as `if_current` so nothing is overwritten if it was changed in the
+  app in the meantime. `dry_run: true` only reports what would change.
+
+`startDate` / `endDate` are packed as `(year << 16) | (month << 8) | day` and both days are included;
+`dayTime` is in seconds since midnight; `alarmDate` is in epoch seconds.
+
+If the plan is refused, nothing is written and the reply is `ok: false` with an `error` code:
+`no_reply`, `no_plan` (create one in the app first), `changed` (not the plan in `if_current`) or
+`invalid` (see `detail`). After a write, check `stored_as_sent`: the configuration is read back and
+compared with what was sent.
+
+⚠️ **Writing is enabled on the iHub Pro only** (`MH-IHUB10`), where it was validated on real hardware
+(firmware 3.1). A lamp whose stage has no enabled `timePeriod` in `light1` stays **off** while the
+plan runs.
 
 ## Fault alarms
 
