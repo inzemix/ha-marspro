@@ -73,9 +73,13 @@ class MarsProLight(LightEntity):
         new_level = int(brightness * 100 / 255)
         new_level = max(5, min(100, round(new_level / 5) * 5))
 
-        # Hysteresis: skip if change < 5% from last sent
+        # Hysteresis: skip a re-send only when the light is ALREADY ON at
+        # (almost) the same level. When the light is off, always send: the
+        # old check also skipped while off, so a turn_on whose level matched
+        # the last one sent (e.g. brightness 217 = 85 % every morning) was
+        # silently dropped and no command was sent at all.
         last_level = getattr(self, "_last_sent_level", None)
-        if last_level is not None and abs(new_level - last_level) < 5:
+        if self.is_on and last_level is not None and abs(new_level - last_level) < 5:
             return
 
         # Cancel pending debounce, re-arm for 500ms
@@ -102,3 +106,7 @@ class MarsProLight(LightEntity):
             {"mLevel": 0},
             drop=("mOnOff",),
         )
+        # A turned-off light has no level: forget the last one sent so the
+        # next turn_on always emits a command (even with the same level and
+        # even if stale telemetry still reports the light as on).
+        self._last_sent_level = None
