@@ -49,6 +49,8 @@ KNOWN_NO_ENTITY_TYPES = {
 # can open it with the File Editor and paste it into a GitHub issue.
 SERVICE_GENERATE_REPORT = "generate_device_report"
 SERVICE_FETCH_ALARM_FEED = "fetch_alarm_feed"
+SERVICE_GET_PLAN = "get_plan"
+SERVICE_SET_PLAN = "set_plan"
 REPORT_FILENAME = "marspro_device_report.txt"
 SUPPORTED_TYPES = (DEVICE_IHUB10, DEVICE_CB43)
 

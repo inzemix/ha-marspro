@@ -13,7 +13,12 @@ from homeassistant.components.http.auth import async_sign_path
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.const import Platform, __version__ as HA_VERSION
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.loader import async_get_integration
@@ -29,11 +34,14 @@ from .const import (
     REPORT_FILENAME,
     SERVICE_FETCH_ALARM_FEED,
     SERVICE_GENERATE_REPORT,
+    SERVICE_GET_PLAN,
+    SERVICE_SET_PLAN,
     SUPPORTED_TYPES,
 )
 from .api import AuthError, MarsProAPI, parse_alarm_feed
 from .alarms import AlarmTracker, alarm_snapshot, resolve_alarm_cause
 from .climate_config import CONFIG_POLL_SECONDS, config_file, missing_blocks
+from .growth_plan import PLAN_WRITABLE_TYPES, PlanError, async_read_plan, async_write_plan
 from .mqtt_client import MarsProMQTT
 from .probe import build_report, probe_device
 from .wake import WakeTracker
@@ -69,6 +77,17 @@ SERVICE_FETCH_ALARM_FEED_SCHEMA = vol.Schema(
         vol.Optional("page", default=1): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=20)
         ),
+    }
+)
+
+# Growth plan of a controller (see growth_plan.py).
+SERVICE_GET_PLAN_SCHEMA = vol.Schema({vol.Optional("serial"): cv.string})
+SERVICE_SET_PLAN_SCHEMA = vol.Schema(
+    {
+        vol.Optional("serial"): cv.string,
+        vol.Required("plan"): dict,
+        vol.Optional("if_current"): dict,
+        vol.Optional("dry_run", default=False): cv.boolean,
     }
 )
 
@@ -543,6 +562,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             supports_response=SupportsResponse.ONLY,
         )
 
+    _async_register_plan_actions(hass)
+
     if not hass.services.has_service(DOMAIN, SERVICE_GENERATE_REPORT):
         hass.services.async_register(
             DOMAIN,
@@ -584,6 +605,74 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if mqtt := state.get("mqtt"):
         mqtt.disconnect()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def _async_controller_for(hass: HomeAssistant, call: ServiceCall) -> tuple[dict, dict]:
+    """(state, device) of the one controller an action is about; admins only.
+
+    Looked up in the live state on every call: an action outlives a reload of
+    the config entry, and the connection does not.
+    """
+    if call.context.user_id:
+        user = await hass.auth.async_get_user(call.context.user_id)
+        if user is None or not user.is_admin:
+            raise Unauthorized(context=call.context)
+    serial = call.data.get("serial")
+    found = [
+        (state, dev)
+        for state in hass.data.get(DOMAIN, {}).values()
+        for dev in state["devices"]
+        if dev["productType"] in SUPPORTED_TYPES and serial in (None, dev["serial"])
+    ]
+    if len(found) != 1:
+        raise ServiceValidationError(
+            f"{len(found)} Mars Pro controllers match; set `serial` to pick exactly one."
+        )
+    return found[0]
+
+
+def _async_register_plan_actions(hass: HomeAssistant) -> None:
+    """Register marspro.get_plan and marspro.set_plan, once for all accounts."""
+
+    async def answer(dev: dict, work) -> dict:
+        """Run it. A refusal is returned, not raised: the REST API hides the
+        text of a raised error, and the caller needs to know the reason."""
+        who = {"serial": dev["serial"], "name": dev["name"]}
+        try:
+            return {"ok": True, **who, **await work}
+        except PlanError as err:
+            return {"ok": False, "error": err.code, "detail": str(err), **who}
+
+    async def async_get_plan(call: ServiceCall) -> dict:
+        state, dev = await _async_controller_for(hass, call)
+        return await answer(dev, async_read_plan(state["mqtt"], dev["serial"], dev["model"]))
+
+    async def async_set_plan(call: ServiceCall) -> dict:
+        state, dev = await _async_controller_for(hass, call)
+        if dev["productType"] not in PLAN_WRITABLE_TYPES:
+            raise ServiceValidationError(
+                f"Writing a plan has not been validated on {dev['productType']} yet."
+            )
+        result = await answer(dev, async_write_plan(
+            state["mqtt"], dev["serial"], dev["model"], call.data["plan"],
+            call.data.get("if_current"), call.data["dry_run"],
+        ))
+        if result["ok"] and not call.data["dry_run"] and not result["stored_as_sent"]:
+            _LOGGER.warning(
+                "Mars Pro: %s did not confirm the new growth plan (ack code=%s, read back=%s)",
+                dev["serial"], result["ack_code"], result["read_back"],
+            )
+        return result
+
+    for name, handler, schema in (
+        (SERVICE_GET_PLAN, async_get_plan, SERVICE_GET_PLAN_SCHEMA),
+        (SERVICE_SET_PLAN, async_set_plan, SERVICE_SET_PLAN_SCHEMA),
+    ):
+        if not hass.services.has_service(DOMAIN, name):
+            hass.services.async_register(
+                DOMAIN, name, handler, schema=schema,
+                supports_response=SupportsResponse.ONLY,
+            )
 
 
 async def _async_auto_scan(hass: HomeAssistant, entry: ConfigEntry,
