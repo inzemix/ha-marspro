@@ -41,7 +41,7 @@ from .wake import WakeTracker
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.LIGHT, Platform.FAN, Platform.BINARY_SENSOR,
-             Platform.NUMBER]
+             Platform.NUMBER, Platform.SELECT]
 
 ISSUES_URL = "https://github.com/inzemix/ha-marspro/issues/new"
 

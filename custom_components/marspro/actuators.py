@@ -15,7 +15,12 @@ When the device does not answer the configuration read in time we fall back to
 the previous partial write rather than dropping the command: same observable
 behaviour as before, minus the protection.
 """
+import asyncio
 import logging
+
+from homeassistant.exceptions import HomeAssistantError
+
+from .climate_config import CONFIG_VERIFY_DELAY
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -185,3 +190,24 @@ async def async_set_outlet(hass, state: dict, serial: str, model: str,
 
         hass.loop.call_later(RELAY_SETTLE_DELAY, _late_refresh)
     return True
+
+
+async def async_write_and_read_back(hass, state: dict, serial: str, model: str,
+                                    key_path: list, changes: dict | None = None,
+                                    drop: tuple = ()) -> None:
+    """Strict write of a setting, followed by a configuration read.
+
+    The read-back updates every entity that shows this setting: the broker
+    does not send the new configuration after a write. Raises when nothing was
+    sent, so the user sees it.
+    """
+    if not await async_set_config_field(hass, state, serial, model, key_path,
+                                        changes, drop=drop, strict=True):
+        raise HomeAssistantError(
+            f"{serial} did not answer the configuration read; "
+            f"{'.'.join(key_path)} was not changed."
+        )
+    await asyncio.sleep(CONFIG_VERIFY_DELAY)
+    if (mqtt := state.get("mqtt")) is not None:
+        await mqtt.request(serial, model, "getConfigFile", {"pid": serial},
+                           timeout=CONFIG_READ_TIMEOUT)
