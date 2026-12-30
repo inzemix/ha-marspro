@@ -1,5 +1,6 @@
 """Fan platform for Mars Pro integration."""
 import logging
+import math
 from homeassistant.components.fan import FanEntity, FanEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -57,6 +58,22 @@ class MarsProFan(FanEntity):
             manufacturer="Mars Hydro",
         )
 
+    def _level_to_percentage(self, level: int) -> int:
+        """Convert a device `level` to a Home Assistant percentage.
+
+        The oscillating fan's `level` is a gear (1-10); the blower's is already
+        a percentage. Shown raw, gear 1 reads as 1 %.
+        """
+        if self._actuator == "fan":
+            level *= 10
+        return max(0, min(100, level))
+
+    def _percentage_to_level(self, percentage: int) -> int:
+        """Convert a Home Assistant percentage to the device's own scale."""
+        if self._actuator == "fan":
+            return max(1, min(10, math.ceil(percentage / 10)))
+        return int(percentage)
+
     @property
     def is_on(self):
         data = self._state["live_data"].get(self._serial, {})
@@ -69,7 +86,7 @@ class MarsProFan(FanEntity):
         data = self._state["live_data"].get(self._serial, {})
         devsta = data.get("getDevSta", {}).get("data", {})
         act = devsta.get(self._actuator, {})
-        return int(act.get("level", 0))
+        return self._level_to_percentage(int(act.get("level", 0) or 0))
 
     @property
     def speed_count(self):
@@ -94,7 +111,7 @@ class MarsProFan(FanEntity):
         await async_set_config_field(
             self.hass, self._state, self._serial, self._model,
             ["device", self._actuator],
-            {"mOnOff": 1, "mLevel": int(level)},
+            {"mOnOff": 1, "mLevel": self._percentage_to_level(level)},
         )
 
     async def async_turn_off(self, **kwargs):
