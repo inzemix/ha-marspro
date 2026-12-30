@@ -143,7 +143,3 @@ SENSOR_CB43_EXTRA = {
     "humiSoil": ("humidity", "%", "humidity"),
     "ECSoil": (None, "mS/cm", None),
 }
-
-# Reconnection backoff (seconds)
-RECONNECT_BASE = 30
-RECONNECT_MAX = 600

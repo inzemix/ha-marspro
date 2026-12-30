@@ -582,7 +582,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if timer := state.get("_wake_timer"):
         timer.cancel()
     if mqtt := state.get("mqtt"):
-        mqtt.disconnect()
+        await hass.async_add_executor_job(mqtt.disconnect)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 

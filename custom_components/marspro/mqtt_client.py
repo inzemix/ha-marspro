@@ -6,7 +6,7 @@ import ssl
 import time
 import paho.mqtt.client as mqtt
 
-from .const import MQTT_HOST, MQTT_PORT, MQTT_TOPIC_UP, MQTT_TOPIC_DOWN, RECONNECT_BASE, RECONNECT_MAX
+from .const import MQTT_HOST, MQTT_PORT, MQTT_TOPIC_UP, MQTT_TOPIC_DOWN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,7 +21,6 @@ class MarsProMQTT:
         self._callback = message_callback
         self._on_reconnect_callback = on_reconnect
         self._client: mqtt.Client | None = None
-        self._reconnect_delay = RECONNECT_BASE
         # Pending request waiters, keyed by (serial, method). See `request()`:
         # a command has to read the current configuration before writing it
         # back, because the broker replaces the object instead of merging it.
@@ -52,9 +51,10 @@ class MarsProMQTT:
         return client
 
     def _on_connect(self, client, userdata, flags, rc, props=None):
+        # Runs on paho's network thread: anything touching the event loop must
+        # go through call_soon_threadsafe (loop.call_later is not thread-safe).
         if rc == 0:
             _LOGGER.info("Mars Pro MQTT connected")
-            self._reconnect_delay = RECONNECT_BASE
             for dev in self._devices:
                 topic = MQTT_TOPIC_UP.format(model=dev["model"], serial=dev["serial"])
                 client.subscribe(topic, qos=0)
@@ -62,10 +62,14 @@ class MarsProMQTT:
             # Notify HA that reconnection is complete (for state restore)
             if self._on_reconnect_callback:
                 def _schedule_reconnect():
+                    if self._client is None:
+                        return  # unloaded in the meantime
                     result = self._on_reconnect_callback()
                     if asyncio.iscoroutine(result):
                         self.hass.async_create_task(result)
-                self.hass.loop.call_later(2, _schedule_reconnect)
+                self.hass.loop.call_soon_threadsafe(
+                    self.hass.loop.call_later, 2, _schedule_reconnect
+                )
         else:
             _LOGGER.error("MQTT connect failed: rc=%s", rc)
 
@@ -95,10 +99,10 @@ class MarsProMQTT:
         self._callback(topic, data)
 
     def _on_disconnect(self, client, userdata, flags, rc, props=None):
+        # The network thread started by loop_start() reconnects by itself, with
+        # its own backoff (1 s, doubling up to 120 s). Nothing to schedule here.
         if rc != 0:
-            _LOGGER.warning("MQTT disconnected (rc=%s). Reconnecting in %ss...", rc, self._reconnect_delay)
-            self.hass.loop.call_later(self._reconnect_delay, self.reconnect)
-            self._reconnect_delay = min(self._reconnect_delay * 2, RECONNECT_MAX)
+            _LOGGER.warning("MQTT disconnected (rc=%s). Reconnecting...", rc)
 
     async def connect(self):
         """Connect to MQTT broker."""
@@ -109,14 +113,6 @@ class MarsProMQTT:
             self._client.connect, MQTT_HOST, MQTT_PORT, 30
         )
         self._client.loop_start()
-
-    def reconnect(self):
-        """Reconnect with backoff."""
-        if self._client:
-            try:
-                self._client.reconnect()
-            except Exception:
-                _LOGGER.debug("Reconnect attempt failed, retrying...")
 
     def publish(self, serial: str, model: str, method: str, params: dict | None = None):
         """Publish a command to a device."""
@@ -158,8 +154,12 @@ class MarsProMQTT:
                     self._waiters.pop(key, None)
 
     def disconnect(self):
-        """Disconnect and clean up."""
-        if self._client:
-            self._client.loop_stop()
-            self._client.disconnect()
-            self._client = None
+        """Disconnect and clean up.
+
+        Blocking (loop_stop() joins paho's network thread): run it in an
+        executor.
+        """
+        client, self._client = self._client, None
+        if client:
+            client.loop_stop()
+            client.disconnect()
