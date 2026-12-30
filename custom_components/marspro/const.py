@@ -105,6 +105,21 @@ ACTUATORS_CB43 = {
 # block and would wipe the neighbouring channels' settings.
 PS4_OUTPUTS = ("O1", "O2", "O3", "O4")
 
+# Operating modes of the fans (`configFile.device.<actuator>.modeType`).
+# Manual is encoded by a missing `modeType`, never by 0.
+# Source: iClint/MarsHydroAPIDocs.
+MODE_MANUAL = "Manual"
+FAN_MODES = {
+    "Timer": 1,
+    "Cycle": 2,
+    "Temp only": 3,
+    "Humidity only": 4,
+    "Temp priority": 7,
+    "Humidity priority": 8,
+    "Temp & Humidity": 13,
+}
+MODE_ACTUATORS = ("fan", "blower")
+
 SENSOR_NAMES = {
     "temp": "Temperature",
     "humi": "Humidity",
