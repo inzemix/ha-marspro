@@ -1,7 +1,9 @@
 """Mars Pro integration for Home Assistant."""
 import logging
 import os
-import time
+# Not `import time`: loading the `time` platform (time.py) sets the attribute
+# `time` on this package, which would replace the module of that name here.
+from time import monotonic
 from datetime import datetime, timedelta, timezone
 
 import voluptuous as vol
@@ -41,7 +43,7 @@ from .wake import WakeTracker
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.LIGHT, Platform.FAN, Platform.BINARY_SENSOR,
-             Platform.NUMBER]
+             Platform.NUMBER, Platform.TIME]
 
 ISSUES_URL = "https://github.com/inzemix/ha-marspro/issues/new"
 
@@ -333,7 +335,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # The master was switched off on purpose from Home Assistant: that
             # deliberate choice is not overridden.
             return
-        if wake.observe(serial, time.monotonic(), _master_on(serial)):
+        if wake.observe(serial, monotonic(), _master_on(serial)):
             wake_ihub(dev, 1)
 
     def on_mqtt_message(topic: str, data: dict):
@@ -430,7 +432,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     controllers = [d for d in devices if d["productType"] in SUPPORTED_TYPES]
 
     def poll_config():
-        state["_config_polled"] = time.monotonic()
+        state["_config_polled"] = monotonic()
         for dev in controllers:
             mqtt.publish(dev["serial"], dev["model"], "getConfigFile",
                          {"pid": dev["serial"]})
@@ -448,7 +450,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for dev in devices:
             mqtt.publish(dev["serial"], dev["model"], "getDevSta",
                          {"pid": dev["serial"]})
-        if time.monotonic() - state.get("_config_polled", 0) >= CONFIG_POLL_SECONDS:
+        if monotonic() - state.get("_config_polled", 0) >= CONFIG_POLL_SECONDS:
             poll_config()
         state["_poll_timer"] = hass.loop.call_later(60,
             lambda: hass.async_create_task(periodic_poll()))

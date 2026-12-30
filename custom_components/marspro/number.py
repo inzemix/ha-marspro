@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .actuators import async_set_config_field
 from .climate_config import CONFIG_VERIFY_DELAY, TARGET_NUMBERS, WRITABLE_TYPES, config_value
 from .const import DEVICE_CB43, DEVICE_IHUB10, DOMAIN
+from .lamp_timer import async_set_lamp_timer, lamp_periods
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +28,11 @@ async def async_setup_entry(
         for dev in state["devices"]
         if dev["productType"] in (DEVICE_IHUB10, DEVICE_CB43)
         for key, spec in TARGET_NUMBERS.items()
+    ]
+    entities += [
+        MarsProLampTimerBrightness(state, dev)
+        for dev in state["devices"]
+        if dev["productType"] in WRITABLE_TYPES
     ]
     async_add_entities(entities)
 
@@ -118,3 +124,45 @@ class MarsProConfigNumber(NumberEntity):
                 self._serial, self._section, self._block, self._field, value, applied,
             )
         self.async_write_ha_state()
+
+
+class MarsProLampTimerBrightness(NumberEntity):
+    """Brightness of the lamp's schedule.
+
+    This is what the lamp runs at in Timer mode; the light entity sets the
+    manual level (`mLevel`) instead.
+    """
+
+    _attr_mode = NumberMode.SLIDER
+    _attr_icon = "mdi:brightness-6"
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = "%"
+
+    def __init__(self, state: dict, device_info: dict):
+        self._state = state
+        self._serial = device_info["serial"]
+        self._model = device_info["model"]
+        self._attr_unique_id = f"marspro_{self._serial}_light_timer_brightness"
+        self._attr_name = f"{device_info['name']} Light Timer Brightness"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, self._serial)},
+            name=device_info["name"],
+            model=device_info["productType"],
+            manufacturer="Mars Hydro",
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        periods = lamp_periods(self._state, self._serial)
+        return periods[0].get("brightness") if periods else None
+
+    @property
+    def available(self) -> bool:
+        return self.native_value is not None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await async_set_lamp_timer(
+            self.hass, self._state, self._serial, self._model, "brightness", round(value),
+        )

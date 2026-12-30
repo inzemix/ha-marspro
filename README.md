@@ -110,6 +110,7 @@ Copy `custom_components/marspro/` to `<config>/custom_components/marspro/`
 - 🌡️ Live sensor data (temperature, humidity, VPD, power, energy)
 - 🌱 Soil probes: the controller's averaged reading, plus separate entities for every physical probe (`Soil Probe <id> …`)
 - 💡 Light control with brightness (dimming over RJ12 / 0-10V)
+- ⏰ The lamp's own schedule on the CB43: on time, off time and brightness (used in Timer mode)
 - 🔌 Individual outlet switching (replaces Zigbee plugs!)
 - 🌀 Fan speed control (inline blower, oscillating)
 - 🎯 Climate targets and alarm bands as entities, editable on the CB43 (read on every controller)
