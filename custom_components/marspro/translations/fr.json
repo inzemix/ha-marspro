@@ -8,6 +8,13 @@
                     "email": "E-mail",
                     "password": "Mot de passe"
                 }
+            },
+            "reauth_confirm": {
+                "title": "Mars Pro — reconnexion",
+                "description": "Mars Pro a refusé le mot de passe enregistré pour {email}. Saisissez le mot de passe actuel de ce compte.",
+                "data": {
+                    "password": "Mot de passe"
+                }
             }
         },
         "error": {
@@ -17,7 +24,8 @@
             "unknown": "Une erreur inattendue est survenue."
         },
         "abort": {
-            "already_configured": "Ce compte est déjà configuré."
+            "already_configured": "Ce compte est déjà configuré.",
+            "reauth_successful": "Le mot de passe a été mis à jour et l'intégration rechargée."
         }
     }
 }
