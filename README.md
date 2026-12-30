@@ -112,6 +112,7 @@ Copy `custom_components/marspro/` to `<config>/custom_components/marspro/`
 - 💡 Light control with brightness (dimming over RJ12 / 0-10V)
 - 🔌 Individual outlet switching (replaces Zigbee plugs!)
 - 🌀 Fan speed control (inline blower, oscillating)
+- ↔️ Oscillating fan on the CB43: swing off / 45° / 90°, and natural wind as a preset
 - 🎯 Climate targets and alarm bands as entities, editable on the CB43 (read on every controller)
 - 📊 Per-device configuration via `setConfigField`
 - ⚠️ Device fault alarms (dehumidifier bucket full, humidifier tank empty) as a `problem` binary sensor

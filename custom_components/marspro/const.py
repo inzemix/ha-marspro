@@ -105,6 +105,14 @@ ACTUATORS_CB43 = {
 # block and would wipe the neighbouring channels' settings.
 PS4_OUTPUTS = ("O1", "O2", "O3", "O4")
 
+# Oscillating fan options in `configFile.device.fan` (not in `getDevSta`).
+# Both are encoded by presence: "off" means the field is missing, not 0.
+# `shakeLevel`: 5 = 45°, 10 = 90°. `natural`: 1 = natural wind.
+FAN_ANGLE_OFF = "Off"
+FAN_ANGLE_TO_SHAKE = {"45°": 5, "90°": 10}
+FAN_PRESET_NORMAL = "Normal"
+FAN_PRESET_NATURAL = "Natural Wind"
+
 SENSOR_NAMES = {
     "temp": "Temperature",
     "humi": "Humidity",
